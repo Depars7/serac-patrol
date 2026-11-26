@@ -1,0 +1,6 @@
+out/
+transcripts/
+*.key
+*.pem
+kit/
+node_modules/

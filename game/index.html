@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Serac Patrol — Alpine Glacier Patrol</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1622; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #ui { position: fixed; inset: 0; pointer-events: none; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #ui > * { pointer-events: auto; }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three.module.min.js"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="game" aria-label="Serac Patrol: fly a red ski plane on alpine glacier patrol missions"></canvas>
+<div id="ui"></div>
+<p id="status" role="status" aria-live="polite">Serac Patrol loading.</p>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
