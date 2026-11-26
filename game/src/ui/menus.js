@@ -7,21 +7,25 @@
 const CSS = `
 .sp-menu{position:absolute;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;
   font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#f2f6fb;
+  --ease-out:cubic-bezier(0.23,1,0.32,1);
   background:linear-gradient(180deg,rgba(8,20,32,.82) 0%,rgba(10,26,40,.88) 55%,rgba(6,14,22,.92) 100%)}
 .sp-menu[hidden]{display:none}
-.sp-card{width:min(680px,92vw);max-height:92vh;overflow-y:auto;background:rgba(12,24,36,.92);
-  border:1px solid rgba(160,200,235,.35);border-radius:14px;padding:26px 30px;
-  box-shadow:0 18px 60px rgba(0,0,0,.6)}
+.sp-card{width:min(680px,92vw);max-height:92vh;overflow-y:auto;overscroll-behavior:contain;background:rgba(12,24,36,.92);
+  border:1px solid rgba(160,200,235,.35);border-radius:12px;padding:26px 30px;
+  box-shadow:0 18px 60px rgba(0,0,0,.6);animation:spCardIn 220ms var(--ease-out)}
+@keyframes spCardIn{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
 .sp-card h1{margin:0;font-size:44px;letter-spacing:.14em;color:#fff;line-height:1;
-  text-shadow:0 0 24px rgba(120,190,255,.55)}
+  text-shadow:0 0 24px rgba(120,190,255,.55);text-wrap:balance}
 .sp-card h1 span{color:#8fd0ff}
 .sp-sub{margin:6px 0 0;font-size:15px;color:#bcd6ea;letter-spacing:.06em}
 .sp-tag{margin-top:10px;font-size:12px;color:#9fb8cc;letter-spacing:.1em;text-transform:uppercase}
 .sp-missions{margin:18px 0 8px;display:flex;flex-direction:column;gap:8px}
 .sp-mission{display:flex;gap:12px;align-items:flex-start;text-align:left;width:100%;
-  background:rgba(255,255,255,.05);border:1px solid rgba(160,200,235,.22);border-radius:9px;
-  padding:10px 12px;color:#f2f6fb;cursor:pointer;font:inherit}
-.sp-mission:hover,.sp-mission:focus-visible{background:rgba(140,190,255,.16);border-color:#8fd0ff;outline:none}
+  background:rgba(255,255,255,.05);border:1px solid rgba(160,200,235,.22);border-radius:8px;
+  padding:10px 12px;color:#f2f6fb;cursor:pointer;font:inherit;touch-action:manipulation;
+  transition:background-color 160ms ease,border-color 160ms ease,box-shadow 160ms ease}
+.sp-mission:hover{background:rgba(140,190,255,.16);border-color:#8fd0ff}
+.sp-mission:focus-visible{background:rgba(140,190,255,.16);border-color:#8fd0ff;outline:2px solid #fff;outline-offset:2px}
 .sp-mission.sel{background:rgba(140,190,255,.22);border-color:#8fd0ff;box-shadow:0 0 0 1px #8fd0ff}
 .sp-mission .sp-num{font-size:20px;font-weight:800;color:#8fd0ff;min-width:28px}
 .sp-mission .sp-m-name{font-weight:700;font-size:15px}
@@ -29,24 +33,29 @@ const CSS = `
 .sp-brief{margin-top:14px;font-size:14px;line-height:1.55;color:#d7e5f2;background:rgba(0,0,0,.3);
   border-left:3px solid #8fd0ff;padding:10px 12px;border-radius:0 8px 8px 0;min-height:44px}
 .sp-row{display:flex;gap:10px;margin-top:18px;flex-wrap:wrap}
-.sp-btn{font:inherit;font-weight:700;font-size:15px;padding:11px 22px;border-radius:9px;cursor:pointer;
-  border:1px solid transparent;color:#06121f;background:#8fd0ff}
+.sp-btn{font:inherit;font-weight:700;font-size:15px;padding:11px 22px;border-radius:8px;cursor:pointer;
+  border:1px solid transparent;color:#06121f;background:#8fd0ff;touch-action:manipulation;
+  transition:transform 160ms var(--ease-out),background-color 160ms ease,border-color 160ms ease}
 .sp-btn:hover,.sp-btn:focus-visible{background:#b5e0ff;outline:2px solid #fff;outline-offset:2px}
+.sp-btn:active{transform:scale(.97)}
 .sp-btn.ghost{background:transparent;color:#d7e5f2;border-color:rgba(200,220,240,.5)}
 .sp-btn.ghost:hover,.sp-btn.ghost:focus-visible{background:rgba(255,255,255,.1);outline:2px solid #fff}
 .sp-btn.danger{background:transparent;color:#ffb0a0;border-color:rgba(255,120,90,.6)}
 .sp-small{font-size:12px;color:#9fb8cc;margin-top:14px;line-height:1.6}
 .sp-small button{background:none;border:none;color:#8fd0ff;font:inherit;cursor:pointer;text-decoration:underline;padding:0}
+.sp-small button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .sp-score{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px;margin:14px 0;font-size:14px}
 .sp-score b{font-variant-numeric:tabular-nums}
 .sp-grade{font-size:34px;font-weight:800;color:#ffd25e}
+.sp-grade.fail{color:#ff8a70}
 .sp-events{margin:10px 0 0;padding-left:18px;font-size:13px;line-height:1.6;color:#d7e5f2}
 .sp-ctrls{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:13px;margin-top:10px}
 .sp-ctrls kbd{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.3);border-radius:4px;
   padding:1px 7px;font-family:inherit;font-size:12px;white-space:nowrap}
-.sp-card h2{margin:0 0 4px;font-size:26px;letter-spacing:.06em}
+.sp-card h2{margin:0 0 4px;font-size:26px;letter-spacing:.06em;text-wrap:balance}
 .sp-card h3{margin:16px 0 4px;font-size:15px;letter-spacing:.08em;text-transform:uppercase;color:#8fd0ff}
-@media (max-width:640px){.sp-card h1{font-size:32px}.sp-card{padding:18px}}
+@media (prefers-reduced-motion: reduce){.sp-card{animation:none}.sp-btn{transition:background-color 160ms ease,border-color 160ms ease}.sp-btn:active{transform:none}}
+@media (max-width:640px){.sp-card h1{font-size:30px}.sp-card{padding:14px 16px;max-height:94vh}.sp-btn{padding:9px 18px}.sp-missions{margin:12px 0 6px;gap:6px}.sp-mission{padding:8px 10px}.sp-brief{margin-top:10px;padding:6px 12px}.sp-row{margin-top:12px}.sp-small{margin-top:10px;line-height:1.5}.sp-tag{margin-top:6px}}
 `;
 
 const MISSIONS = [
@@ -123,6 +132,14 @@ export function createMenus(rootElement, callbacks) {
     }
     currentScreen = screen;
     el.hidden = false;
+    // The dialog's accessible name follows the screen, so a screen reader
+    // announces which screen opened (the container is role="dialog").
+    el.setAttribute('aria-label', {
+      title: 'Serac Patrol — mission select',
+      pause: 'Paused',
+      tutorial: 'How to Fly',
+      credits: 'Credits',
+    }[screen] || 'Serac Patrol');
     el.innerHTML = '';
     if (screen === 'title') el.appendChild(titleScreen());
     else if (screen === 'pause') el.appendChild(pauseScreen());
@@ -141,11 +158,13 @@ export function createMenus(rootElement, callbacks) {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'sp-mission' + (m.id === selectedMission ? ' sel' : '');
+    b.setAttribute('aria-pressed', String(m.id === selectedMission));
     b.innerHTML = `<span class="sp-num">${m.name.split(' ')[0]}</span><span><span class="sp-m-name">${m.name.slice(2)}</span><div class="sp-m-desc">${m.desc}</div></span>`;
     b.addEventListener('click', () => {
       selectedMission = m.id;
-      el.querySelectorAll('.sp-mission').forEach((n) => n.classList.remove('sel'));
+      el.querySelectorAll('.sp-mission').forEach((n) => { n.classList.remove('sel'); n.setAttribute('aria-pressed', 'false'); });
       b.classList.add('sel');
+      b.setAttribute('aria-pressed', 'true');
       const brief = el.querySelector('.sp-brief');
       if (brief) brief.textContent = m.brief;
     });
@@ -251,11 +270,12 @@ export function createMenus(rootElement, callbacks) {
     el.hidden = false;
     el.innerHTML = '';
     currentScreen = 'debrief';
+    el.setAttribute('aria-label', 'Mission debrief');
     const card = document.createElement('div');
     card.className = 'sp-card';
     const grade = r.grade || (r.success ? 'A' : '—');
     const title = r.success ? 'Mission Complete' : 'Mission Failed';
-    card.innerHTML = `<h2>${title}</h2><div class="sp-grade">Grade ${grade}</div>
+    card.innerHTML = `<h2>${title}</h2><div class="sp-grade${r.success ? '' : ' fail'}">Grade ${grade}</div>
       <p class="sp-sub">${r.missionName || ''}</p>
       <div class="sp-score">
         <span>Score</span><b>${r.score != null ? r.score : '—'}</b>

@@ -13,9 +13,10 @@ const CSS = `
 .sp-hud .sp-read .sp-v{font-size:44px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:.02em}
 .sp-hud .sp-read .sp-u{font-size:12px;color:#cfe6ff;margin-left:4px}
 .sp-hud .sp-objective{position:absolute;top:12px;left:50%;transform:translateX(-50%);
-  text-align:center;max-width:44vw;background:rgba(0,0,0,.45);padding:6px 14px 7px;border-radius:8px}
+  text-align:center;max-width:44vw;background:rgba(0,0,0,.55);padding:6px 14px 7px;border-radius:8px;
+  border:1px solid rgba(255,233,176,.25)}
 .sp-hud .sp-objective .sp-obj-name{font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#ffe9b0}
-.sp-hud .sp-objective .sp-obj-text{font-size:13px;color:#fff;margin-top:2px}
+.sp-hud .sp-objective .sp-obj-text{font-size:13px;color:#fff;margin-top:2px;text-wrap:balance}
 .sp-hud .sp-objective .sp-obj-dist{font-size:15px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums}
 .sp-hud .sp-arrow{font-size:22px;line-height:1;color:#ffe9b0}
 .sp-hud .sp-cross{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px}
@@ -25,33 +26,37 @@ const CSS = `
 .sp-hud .sp-ring{position:absolute;left:50%;top:50%;width:96px;height:96px;margin:-48px 0 0 -48px;
   border:2px solid rgba(255,255,255,.55);border-radius:50%}
 .sp-hud .sp-bars{position:absolute;left:16px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:14px;
-  background:rgba(0,0,0,.45);padding:10px 12px;border-radius:8px}
+  background:rgba(0,0,0,.45);padding:10px 12px;border-radius:8px;border:1px solid rgba(255,255,255,.18)}
 .sp-hud .sp-bar-row{display:flex;align-items:center;gap:8px}
 .sp-hud .sp-bar-row .sp-k{font-size:11px;letter-spacing:.18em;width:46px;color:#cfe6ff}
-.sp-hud .sp-bar{width:130px;height:12px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.55);border-radius:6px;overflow:hidden}
+.sp-hud .sp-bar{position:relative;width:130px;height:12px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.55);border-radius:4px;overflow:hidden}
 .sp-hud .sp-bar i{display:block;height:100%;background:#7fd4ff}
+.sp-hud .sp-bar::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:repeating-linear-gradient(90deg,transparent 0 12px,rgba(0,0,0,.45) 12px 13px)}
 .sp-hud .sp-bar.fuel i{background:#ffd25e}
 .sp-hud .sp-bar.low i{background:#ff5a3c}
 .sp-hud .sp-bar-val{font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
 .sp-hud .sp-warn{position:absolute;left:50%;top:22%;transform:translateX(-50%);
   font-size:26px;font-weight:800;letter-spacing:.14em;color:#ff5a3c;display:none;
-  background:rgba(60,0,0,.45);padding:6px 18px;border-radius:8px;border:1px solid rgba(255,90,60,.7)}
-.sp-hud .sp-warn.show{display:block;animation:spHudFlash .5s steps(2) infinite}
+  background:rgba(40,0,0,.72);padding:6px 18px;border-radius:8px;border:1px solid rgba(255,90,60,.7);
+  text-shadow:0 1px 3px rgba(0,0,0,.9);white-space:nowrap}
+.sp-hud .sp-warn.show{display:block;animation:spHudFlash .5s steps(2) 6}
 @keyframes spHudFlash{50%{opacity:.35}}
 .sp-hud .sp-msg{position:absolute;left:50%;bottom:118px;transform:translateX(-50%);
   font-size:17px;font-weight:600;background:rgba(0,0,0,.6);padding:8px 16px;border-radius:8px;
-  border:1px solid rgba(255,255,255,.35);display:none;max-width:80vw;text-align:center}
+  border:1px solid rgba(255,255,255,.35);display:none;max-width:80vw;text-align:center;text-wrap:balance}
 .sp-hud .sp-msg.show{display:block}
 .sp-hud .sp-controls{position:absolute;left:16px;top:118px;font-size:11px;line-height:1.7;
-  color:rgba(255,255,255,.85);text-align:left;background:rgba(0,0,0,.35);padding:6px 10px;border-radius:6px}
+  color:rgba(255,255,255,.85);text-align:left;background:rgba(0,0,0,.35);padding:6px 10px;border-radius:8px}
 .sp-hud .sp-timer{position:absolute;left:16px;bottom:12px;font-size:13px;font-weight:700;
-  background:rgba(0,0,0,.35);padding:6px 10px;border-radius:6px;font-variant-numeric:tabular-nums}
+  background:rgba(0,0,0,.35);padding:6px 10px;border-radius:8px;font-variant-numeric:tabular-nums}
 .sp-hud .sp-timer.low{color:#ff8a70}
 .sp-hud .sp-mute{position:absolute;right:16px;bottom:12px;font-size:12px;font-weight:800;letter-spacing:.14em;
   background:rgba(60,0,0,.55);color:#ffb0a0;padding:6px 10px;border-radius:6px;border:1px solid rgba(255,90,60,.7);display:none}
 .sp-hud .sp-mute.show{display:block}
 .sp-hud.sp-shot .sp-controls,.sp-hud.sp-shot .sp-cross,.sp-hud.sp-shot .sp-ring{display:none}
-@media (max-width:760px){.sp-hud .sp-read .sp-v{font-size:30px}.sp-hud .sp-bar{width:84px}.sp-hud .sp-controls{display:none}.sp-hud .sp-objective{max-width:60vw}}
+@media (prefers-reduced-motion: reduce){.sp-hud .sp-warn.show{animation:none}}
+@media (max-width:760px){.sp-hud .sp-read .sp-v{font-size:30px}.sp-hud .sp-bar{width:84px}.sp-hud .sp-controls{display:none}.sp-hud .sp-objective{max-width:60vw}.sp-hud .sp-warn{font-size:18px;white-space:normal;max-width:86vw;text-align:center}}
 `;
 
 function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -86,8 +91,8 @@ export function createHeadUpDisplay(rootElement) {
       <div class="sp-bar-row"><span class="sp-k">THR</span><div class="sp-bar"><i data-f="thrFill"></i></div><span class="sp-bar-val" data-f="thrVal">0%</span></div>
       <div class="sp-bar-row"><span class="sp-k">FUEL</span><div class="sp-bar fuel" data-f="fuelBar"><i data-f="fuelFill"></i></div><span class="sp-bar-val" data-f="fuelVal">100%</span></div>
     </div>
-    <div class="sp-warn" data-f="warn"></div>
-    <div class="sp-msg" data-f="msg"></div>
+    <div class="sp-warn" data-f="warn" aria-live="polite"></div>
+    <div class="sp-msg" data-f="msg" aria-live="polite"></div>
     <div class="sp-timer" data-f="timer"></div>
     <div class="sp-mute" data-f="mute">MUTED</div>
     <div class="sp-controls">W / ↑ — pitch up &nbsp;·&nbsp; S / ↓ — pitch down &nbsp;·&nbsp; A / D roll &nbsp;·&nbsp; Q/E rudder<br>

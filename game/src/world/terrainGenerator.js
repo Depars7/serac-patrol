@@ -115,6 +115,10 @@ export function createTerrain(seed = 1337) {
     const steep = Math.min(1, slope / 26);
     const dLake = Math.sqrt((x - LAKE_CENTER.x) ** 2 + (z - LAKE_CENTER.z) ** 2);
     const dGlacier = Math.abs(x - GLACIER_CENTER.x);
+    // Snow variation: two seeded fbm scales so flat snow stops reading as
+    // paper cutouts — broad drifts plus finer patchiness.
+    const snowVar = fbm2D(noise, x * 0.004 + 31.7, z * 0.004 + 17.3, 3) * 0.5 + 0.5;
+    const snowFine = fbm2D(noise, x * 0.02 + 7.7, z * 0.02 + 3.1, 2) * 0.5 + 0.5;
     if (dLake < LAKE_RADIUS * 1.05) {
       tmp.copy(ice).lerp(iceDeep, 0.35);
     } else if (dGlacier < 480 && h < 130) {
@@ -122,16 +126,16 @@ export function createTerrain(seed = 1337) {
       // sin(z) term painted 140 m stripes that read as corrugated sheet),
       // darker again inside the fbm-warped crevasse grooves.
       const blotch = fbm2D(noise, x * 0.004 + 5.1, z * 0.004 + 11.7, 3) * 0.5 + 0.5;
-      tmp.copy(ice).lerp(iceDeep, 0.2 + 0.45 * blotch);
+      tmp.copy(ice).lerp(iceDeep, 0.2 + 0.45 * blotch + 0.1 * (snowFine - 0.5));
       const warp = fbm2D(noise, x * 0.002 + 2.3, z * 0.002 + 8.9, 2);
       const groove = Math.sin(z * 0.045 + warp * 4);
-      if (groove > 0.86) tmp.lerp(iceDeep, 0.45);
+      if (groove > 0.86) tmp.lerp(iceDeep, 0.55);
     } else if (h > 260) {
-      tmp.copy(snow).lerp(snowShadow, steep * 0.5);
+      tmp.copy(snow).lerp(snowShadow, Math.min(1, steep * 0.5 + (1 - snowVar) * 0.3 + (1 - snowFine) * 0.12));
     } else if (steep > 0.55) {
       tmp.copy(rock).lerp(rockDark, steep * 0.6);
     } else if (h > 150) {
-      tmp.copy(snow).lerp(scree, 0.55);
+      tmp.copy(snow).lerp(scree, 0.45 + 0.2 * snowVar);
     } else {
       tmp.copy(scree).lerp(snow, 0.25);
     }
@@ -178,10 +182,10 @@ export function createTerrain(seed = 1337) {
 
   // --- Crevasse groove markers (dark slots across the glacier) -------------
   const crevasseMat = new THREE.MeshStandardMaterial({ color: 0x1d4e6e, roughness: 0.6, flatShading: true });
-  for (let i = 0; i < 14; i++) {
-    const z = -1400 + i * 210 + decorRng.range(-40, 40);
+  for (let i = 0; i < 22; i++) {
+    const z = -1400 + i * 130 + decorRng.range(-40, 40);
     const x = GLACIER_CENTER.x + decorRng.range(-260, 260);
-    const crevasse = new THREE.Mesh(new THREE.BoxGeometry(decorRng.range(40, 110), 1.2, 7), crevasseMat);
+    const crevasse = new THREE.Mesh(new THREE.BoxGeometry(decorRng.range(30, 130), 1.2, 7), crevasseMat);
     crevasse.position.set(x, heightAt(x, z) + 0.4, z);
     crevasse.rotation.y = decorRng.range(-0.25, 0.25);
     group.add(crevasse);
@@ -191,12 +195,10 @@ export function createTerrain(seed = 1337) {
   // (decor RNG only, so layout never reshuffles when a roll is added).
   const seracMat = new THREE.MeshStandardMaterial({ color: 0xdceef7, roughness: 0.55, flatShading: true });
   const seracMatBlue = new THREE.MeshStandardMaterial({ color: 0x9cc8e2, roughness: 0.55, flatShading: true });
-  for (let i = 0; i < 26; i++) {
-    const x = GLACIER_CENTER.x + decorRng.range(-380, 380);
-    const z = decorRng.range(-1500, 300);
-    const w = decorRng.range(3, 9);
+  function addSerac(x, z, wMax, hMax) {
+    const w = decorRng.range(3, wMax);
     const serac = new THREE.Mesh(
-      new THREE.BoxGeometry(w, decorRng.range(4, 12), w * decorRng.range(0.6, 1.1)),
+      new THREE.BoxGeometry(w, decorRng.range(4, hMax), w * decorRng.range(0.6, 1.1)),
       decorRng.next() < 0.5 ? seracMat : seracMatBlue,
     );
     serac.position.set(x, heightAt(x, z) + serac.geometry.parameters.height / 2 - 1, z);
@@ -204,6 +206,23 @@ export function createTerrain(seed = 1337) {
     serac.castShadow = true;
     serac.name = 'serac';
     group.add(serac);
+  }
+  for (let i = 0; i < 44; i++) {
+    addSerac(
+      GLACIER_CENTER.x + decorRng.range(-380, 380),
+      decorRng.range(-1500, 300),
+      12, 15,
+    );
+  }
+  // Serac fields: tight clusters of smaller blocks where the glacier
+  // crowds the valley walls — lone scatter read as random dice; fields
+  // read as icefall.
+  for (let c = 0; c < 3; c++) {
+    const cx = GLACIER_CENTER.x + decorRng.range(-320, 320);
+    const cz = decorRng.range(-1300, 100);
+    for (let j = 0; j < 5; j++) {
+      addSerac(cx + decorRng.range(-28, 28), cz + decorRng.range(-28, 28), 6, 9);
+    }
   }
 
   // --- Pine forests (instanced, two draw calls) ----------------------------

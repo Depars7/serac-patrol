@@ -58,13 +58,75 @@ export function buildPatrolPlane() {
   noseCap.castShadow = true;
   plane.add(noseCap);
 
+  // --- Cowling detail (reads in cockpit view) ------------------------------
+  // The cockpit eye sits 1.1 m behind the nose tip, so the cowling top is
+  // the whole lower frame: a smooth cone read as a featureless red dome.
+  // Panel seams, rivets, a pinstripe and a spinner give it built structure
+  // without moving the eye (moving it back/up was tried: the fuselage top
+  // took over the frame). Cone radius r(z) = 0.5 * (z + 3.0): every ring
+  // below is sized to sit exactly on the cone surface at its z.
+  const seamMat = new THREE.MeshStandardMaterial({ color: 0x5a1a12, roughness: 0.6, metalness: 0.2 });
+  const pinstripeMat = new THREE.MeshStandardMaterial({ color: white, roughness: 0.5, metalness: 0.2 });
+  for (const [z, r, tube, mat] of [
+    [-2.0, 0.505, 0.012, pinstripeMat], // white trim ring
+    [-2.15, 0.43, 0.018, seamMat], // cowling panel seam
+    [-2.55, 0.23, 0.018, seamMat], // cowling panel seam
+  ]) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, tube, 8, 32), mat);
+    ring.position.set(0, 0, z);
+    plane.add(ring);
+  }
+  // Spinner backplate: metal ring where the nose-cap meets the prop.
+  const backplate = new THREE.Mesh(
+    new THREE.TorusGeometry(0.305, 0.03, 8, 32),
+    new THREE.MeshStandardMaterial({ color: metal, roughness: 0.35, metalness: 0.7 }),
+  );
+  backplate.position.set(0, 0, -2.72);
+  plane.add(backplate);
+  // Longitudinal panel seams: thin cylinders hugging the cone slant
+  // (half-angle 26.6 deg). Axis = (-sin t * 0.447, -cos t * 0.447, -0.894)
+  // for a seam at surface angle t from the top; length 0.95 centred at
+  // z=-2.4 keeps both ends within 0.02 of the cone surface.
+  const seamDir = new THREE.Vector3();
+  const seamQuat = new THREE.Quaternion();
+  const upAxis = new THREE.Vector3(0, 1, 0);
+  for (const deg of [-55, 0, 55]) {
+    const t = (deg * Math.PI) / 180;
+    seamDir.set(-Math.sin(t) * 0.447, -Math.cos(t) * 0.447, -0.894).normalize();
+    seamQuat.setFromUnitVectors(upAxis, seamDir);
+    const seam = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.95, 5), seamMat);
+    seam.quaternion.copy(seamQuat);
+    seam.position.set(0.3 * Math.sin(t), 0.3 * Math.cos(t), -2.4);
+    plane.add(seam);
+  }
+  // Rivets along both seam rings (upper hemisphere only — the lower
+  // cowling is below the cockpit frame). Offset 0.05 forward of the ring
+  // so they sit on the cone, not inside the torus tube.
+  const rivetMat = new THREE.MeshStandardMaterial({ color: 0x3a1210, roughness: 0.6, metalness: 0.3 });
+  const rivetGeo = new THREE.SphereGeometry(0.02, 6, 5);
+  for (const [z, r] of [[-2.2, 0.435], [-2.6, 0.235]]) {
+    for (const deg of [-100, -60, -20, 20, 60, 100]) {
+      const t = (deg * Math.PI) / 180;
+      const rivet = new THREE.Mesh(rivetGeo, rivetMat);
+      rivet.position.set((r + 0.005) * Math.sin(t), (r + 0.005) * Math.cos(t), z);
+      plane.add(rivet);
+    }
+  }
+  // Cooling-intake housings flanking the spinner on the nose-cap front.
+  const intakeMat = new THREE.MeshStandardMaterial({ color: 0x14181d, roughness: 0.9, metalness: 0.1 });
+  for (const x of [-0.16, 0.16]) {
+    const intake = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.08), intakeMat);
+    intake.position.set(x, -0.1, -3.06);
+    plane.add(intake);
+  }
+
   // Warm fill light on the nose so the red never goes pure black at dusk
   // (sun behind the plane + dark nose + no fill = black silhouette).
   // Mounted FORWARD of the nose tip at low intensity: an earlier version
   // sat inside the nose cone (z=-2.6, intensity 8) and blew the cowling
   // out into a giant white-hot ball in cockpit view.
   const noseLight = new THREE.PointLight(0xffc890, 0.9, 12, 2);
-  noseLight.position.set(0, 0.3, -3.6);
+  noseLight.position.set(0, 0.3, -4.3); // clear of the spinner tip (-3.45)
   plane.add(noseLight);
 
   const tailCone = new THREE.Mesh(
@@ -213,6 +275,23 @@ export function buildPatrolPlane() {
   bladeB.castShadow = true;
   propeller.add(bladeA);
   propeller.add(bladeB);
+  // Spinner cone: the hub alone sat inside the nose-cap and never read
+  // from the cockpit. A metal cone protruding to z=-3.45 puts a real
+  // spinner tip at the centre of the cowling in cockpit view.
+  const spinner = new THREE.Mesh(
+    new THREE.ConeGeometry(0.17, 0.4, 12),
+    new THREE.MeshStandardMaterial({ color: metal, roughness: 0.3, metalness: 0.7 }),
+  );
+  spinner.rotation.x = -Math.PI / 2; // point forward (-z)
+  spinner.position.set(0, 0, -0.2);
+  propeller.add(spinner);
+  const spinnerTip = new THREE.Mesh(
+    new THREE.ConeGeometry(0.06, 0.12, 8),
+    new THREE.MeshStandardMaterial({ color: red, roughness: 0.5, metalness: 0.2 }),
+  );
+  spinnerTip.rotation.x = -Math.PI / 2;
+  spinnerTip.position.set(0, 0, -0.42);
+  propeller.add(spinnerTip);
   // Faint translucent disc so the spinning prop reads from behind instead
   // of the plane looking like an engineless glider.
   const propDisc = new THREE.Mesh(
@@ -221,6 +300,30 @@ export function buildPatrolPlane() {
   );
   propDisc.position.set(0, 0, -0.06);
   propeller.add(propDisc);
+  // Cockpit-only prop blur: the blades hide in cockpit view (a black slab
+  // 1.1 m from the eye) and the full disc read as a pale circle spanning
+  // the frame, so the cockpit gets an annulus instead — centre clear over
+  // the spinner, outer band faint — plus two yellow tip arcs. Shown only
+  // in cockpit view (renderFrame toggles it); the chase view keeps disc +
+  // blades. Spins with the propeller group, so the arcs sit at the frozen
+  // prop angle in ?shot= mode.
+  const propBlur = new THREE.Group();
+  const blurRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.75, 0.98, 32),
+    new THREE.MeshBasicMaterial({ color: 0x999999, transparent: true, opacity: 0.035, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  blurRing.position.set(0, 0, -0.06);
+  propBlur.add(blurRing);
+  for (const rz of [0, Math.PI]) {
+    const arc = new THREE.Mesh(
+      new THREE.TorusGeometry(0.86, 0.018, 6, 12, 0.5),
+      new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.35, depthWrite: false }),
+    );
+    arc.position.set(0, 0, -0.06);
+    arc.rotation.z = rz;
+    propBlur.add(arc);
+  }
+  propeller.add(propBlur);
   // Yellow blade tips for visibility (widened so they read at distance).
   for (const blade of [bladeA, bladeB]) {
     for (const y of [-0.8, 0.8]) {
@@ -252,6 +355,7 @@ export function buildPatrolPlane() {
   plane.userData.propeller = propeller;
   plane.userData.propBlades = [bladeA, bladeB]; // blades hide in cockpit view; hub stays
   plane.userData.propDisc = propDisc; // disc hides in cockpit view too
+  plane.userData.propBlur = propBlur; // annulus + tip arcs: cockpit view only
   plane.userData.ailerons = [aileronL, aileronR];
   plane.userData.elevator = elevator;
   plane.userData.rudder = rudder;

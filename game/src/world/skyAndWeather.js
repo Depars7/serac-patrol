@@ -94,14 +94,14 @@ export function createSky(scene, seed = 1337) {
   });
   const puffGeo = new THREE.SphereGeometry(1, 10, 7);
   const clouds = [];
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 30; i++) {
     const cloud = new THREE.Group();
     const puffs = 2 + Math.floor(rng.next() * 3);
     for (let j = 0; j < puffs; j++) {
       // Lower puffs are shadowed, upper puffs catch the sun.
       const puff = new THREE.Mesh(puffGeo, j === 0 ? cloudMatBottom : cloudMatTop);
-      const s = rng.range(60, 150);
-      puff.scale.set(s, s * rng.range(0.45, 0.75), s * rng.range(0.55, 0.85));
+      const s = rng.range(50, 170);
+      puff.scale.set(s, s * rng.range(0.35, 0.8), s * rng.range(0.55, 0.85));
       puff.position.set(rng.range(-140, 140), rng.range(-12, 18), rng.range(-70, 70));
       cloud.add(puff);
     }

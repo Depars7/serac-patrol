@@ -12,7 +12,7 @@ import { burnFuel, fuelRemainingPercent, refuelAtHut, estimateRangeKm } from './
 import { accumulateIce, applyDeice } from './flight/icingModel.js';
 import { applyTurbulenceDamage } from './flight/damageModel.js';
 import { MISSIONS, getMissionById } from './missions/missionCatalog.js';
-import { createMissionRunner, updateMission, dropCharge, missionStatus, missionDebrief } from './missions/missionRunner.js';
+import { createMissionRunner, updateMission, dropCharge, missionStatus, missionDebrief, ringSpawnProgress } from './missions/missionRunner.js';
 import { createInstrumentPanel } from './cockpit/instrumentPanel.js';
 import { createHeadUpDisplay } from './hud/headUpDisplay.js';
 import { createChaseCamera } from './camera/chaseCamera.js';
@@ -73,6 +73,68 @@ const input = createPilotInput(canvas);
 const audio = createAudioEngine();
 const chaseCamera = createChaseCamera(camera, (x, z) => terrain.heightAt(x, z));
 
+// ---------- Adaptive quality (renderer only — never gameplay) -------------
+// Three tiers; the monitor steps down when the frame-time EMA stays over
+// budget and steps back up only after sustained headroom, with a cooldown
+// between changes. What changes per tier: pixel-ratio cap, shadow-map
+// size, visible cloud fraction, instanced-pine fraction. The flight
+// model, mission logic and spawn positions are untouched, and ?shot= mode
+// locks HIGH so seeded screenshots render identically every run.
+const QUALITY_TIERS = [
+  { name: 'high', dpr: 1.5, shadow: 2048, clouds: 1, pines: 1 },
+  { name: 'medium', dpr: 1.25, shadow: 1024, clouds: 0.66, pines: 0.7 },
+  { name: 'low', dpr: 1.0, shadow: 512, clouds: 0.4, pines: 0.45 },
+];
+let qualityTier = 0;
+let qualityLastChangeMs = performance.now();
+let qualityFrameMsEma = 16.7;
+let qualityFramesSinceEval = 0;
+let qualityGoodEvals = 0;
+// Instanced pine meshes + their full counts (terrain builds them once;
+// the only InstancedMeshes under terrain.group are the three pine layers).
+const pineMeshes = [];
+terrain.group.traverse((o) => {
+  if (o.isInstancedMesh) pineMeshes.push({ mesh: o, full: o.count });
+});
+
+function applyQuality(tier) {
+  const q = QUALITY_TIERS[tier];
+  if (!q) return;
+  qualityTier = tier;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.dpr));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  const sun = sky.sun;
+  if (sun && sun.shadow.mapSize.x !== q.shadow) {
+    sun.shadow.mapSize.set(q.shadow, q.shadow);
+    // Drop the old shadow map so the next render allocates the new size.
+    if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+  }
+  sky.clouds.forEach((c, i) => { c.visible = i < Math.ceil(sky.clouds.length * q.clouds); });
+  for (const p of pineMeshes) p.mesh.count = Math.max(1, Math.floor(p.full * q.pines));
+  qualityLastChangeMs = performance.now();
+}
+
+function updateAdaptiveQuality(dtMs, nowMs) {
+  if (SHOT) return; // shots lock HIGH for determinism
+  qualityFrameMsEma = qualityFrameMsEma * 0.95 + Math.min(dtMs, 100) * 0.05;
+  qualityFramesSinceEval += 1;
+  if (qualityFramesSinceEval < 120) return; // ~2 s at 60 fps per evaluation
+  qualityFramesSinceEval = 0;
+  if (nowMs - qualityLastChangeMs < 3000) return; // cooldown between steps
+  if (qualityFrameMsEma > 22.2 && qualityTier < QUALITY_TIERS.length - 1) {
+    qualityGoodEvals = 0;
+    applyQuality(qualityTier + 1);
+  } else if (qualityFrameMsEma < 15 && qualityTier > 0) {
+    qualityGoodEvals += 1;
+    if (qualityGoodEvals >= 2) { // two calm evaluations before stepping up
+      qualityGoodEvals = 0;
+      applyQuality(qualityTier - 1);
+    }
+  } else {
+    qualityGoodEvals = 0;
+  }
+}
+
 // ---------- Mission + flight state ----------
 let missionDef = MISSIONS[0];
 let runner = null;
@@ -92,6 +154,7 @@ let flapsOn = false;
 let assistFlaps = false; // true only when the assist deployed the flaps itself
 let crashSoundPlayed = false;
 let stallHornOn = false;
+let lastStallHornAt = 0;
 let frameCount = 0;
 let shotFrozen = false;
 
@@ -145,6 +208,7 @@ function buildRings(missionId) {
   for (const def of ringPositionsFor(missionId)) {
     const mat = new THREE.MeshStandardMaterial({
       color: 0xff7722, emissive: 0xff5500, emissiveIntensity: 1.4, roughness: 0.4,
+      transparent: true, // spawn-in fade (syncRingVisuals drives opacity)
     });
     const mesh = new THREE.Mesh(new THREE.TorusGeometry(def.radius, 1.4, 10, 36), mat);
     mesh.position.set(def.pos.x, def.pos.y, def.pos.z);
@@ -154,6 +218,29 @@ function buildRings(missionId) {
     rings.push({ pos: { ...def.pos }, radius: def.radius, mesh, mat, passed: false });
   }
   scene.add(ringGroup);
+}
+
+// Free Patrol progressive rings (missionRunner: only ring 0 is active at
+// start; each pass activates the next in fixed index order). The render
+// side hides inactive rings and fades/scales a newly spawned ring in from
+// ringSpawnProgress() (0 at spawn, ease-out to 1 over RING_SPAWN_IN_S =
+// 0.8 s). Pure function of runner state — no rng, fully deterministic —
+// and a no-op for other missions, whose rings are all active from the
+// start (apart from the same 0.8 s spawn-in at mission start). Reads
+// runner.rings directly, the same data missionStatus().rings[i] copies.
+function syncRingVisuals() {
+  if (!runner || !rings.length) return;
+  for (let i = 0; i < rings.length; i++) {
+    const r = rings[i];
+    const rr = runner.rings[i];
+    if (!rr) continue;
+    r.mesh.visible = rr.active !== false;
+    if (r.mesh.visible) {
+      const p = ringSpawnProgress(runner, rr);
+      r.mesh.scale.setScalar(0.6 + 0.4 * p);
+      r.mat.opacity = p;
+    }
+  }
 }
 
 function startMission(missionId) {
@@ -185,6 +272,7 @@ function startMission(missionId) {
     hutStrip: layout.hutStrip,
     spawn: def.setup.spawn,
   }, () => rng.next());
+  syncRingVisuals(); // Free Patrol starts with only ring 0 visible
   sky.setWeatherMode(def.setup.timeOfDay === 'dusk' ? 'dusk' : def.setup.timeOfDay === 'night' ? 'night' : (WEATHER_SKY[def.setup.weather] || 'golden'));
   cameraMode = 'chase';
   paused = false;
@@ -222,7 +310,7 @@ const menus = createMenus(uiRoot, {
 
 // De-ice (G) and brakes are held keys handled here; the input module owns the rest.
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'KeyG') deicingHeld = true;
+  if (e.code === 'KeyG' && !deicingHeld) { deicingHeld = true; audio.playDeice(); }
   if (e.code === 'KeyB') brakesHeld = true;
 });
 window.addEventListener('keyup', (e) => {
@@ -633,13 +721,17 @@ function simulateStep(dt) {
   }
 
   updateMission(runner, state, dt);
+  syncRingVisuals(); // a pass may have spawned the next Free Patrol ring
 
   if (state.crashed && !crashSoundPlayed) {
     crashSoundPlayed = true;
     audio.playCrash();
     hud.setWarning('CRASHED');
   }
-  if (state.stalled && !stallHornOn) { stallHornOn = true; audio.playStallHorn(); hud.setWarning('STALL — NOSE DOWN, FULL THROTTLE'); }
+  if (state.stalled) {
+    if (!stallHornOn) { stallHornOn = true; hud.setWarning('STALL — NOSE DOWN, FULL THROTTLE'); }
+    if (performance.now() - lastStallHornAt > 900) { lastStallHornAt = performance.now(); audio.playStallHorn(); }
+  }
   if (!state.stalled && stallHornOn) { stallHornOn = false; hud.setWarning(''); }
   if (!state.crashed && (state.fuelKg || 0) < 15 && (state.fuelKg || 0) > 0) hud.setWarning('LOW FUEL');
   if (!state.crashed && (state.iceKg || 0) > 12) hud.setWarning('ICING — HOLD G TO DE-ICE');
@@ -658,8 +750,16 @@ function simulateStep(dt) {
 
 function renderFrame(dt) {
   if (!state) return;
+  // Shot freeze: once a ?shot= preset has settled, every animated visual
+  // runs on dt = 0 (prop spin, clouds, snow, avalanche, beacon pulse) so
+  // the captured frame is a deterministic function of the seeded preset,
+  // not of wall-clock time between the freeze and the screenshot. Live
+  // play is unaffected (shotFrozen is only true in ?shot= mode). The
+  // beacon/approach-light phase uses the frozen mission clock, not
+  // performance.now(), for the same reason.
+  const vdt = shotFrozen ? 0 : dt;
   syncPlaneTransform();
-  updateAircraftVisual(plane, state, dt);
+  updateAircraftVisual(plane, state, vdt);
   // In cockpit view the propeller blades sit ~1 m from the eye and read as
   // a black slab across the frame; hide the blades there but keep the hub
   // (spinner) visible, so the nose still reads as an aircraft. In chase
@@ -669,15 +769,17 @@ function renderFrame(dt) {
     const bladesHidden = cameraMode === 'cockpit';
     for (const b of plane.userData.propBlades || []) b.visible = !bladesHidden;
     // The translucent prop disc spans the cockpit frame as a pale circle;
-    // hide it in cockpit view too (blades alone were hidden before).
+    // hide it in cockpit view too (blades alone were hidden before). The
+    // cockpit gets the blur annulus + tip arcs instead (propBlur).
     if (plane.userData.propDisc) plane.userData.propDisc.visible = !bladesHidden;
+    if (plane.userData.propBlur) plane.userData.propBlur.visible = bladesHidden;
   }
   // Shadow frustum follows the plane in live play, not just in presets.
   if (sky.recenterSunOn) sky.recenterSunOn(state.pos.x, state.pos.y, state.pos.z);
-  chaseCamera.update(plane, state, cameraMode, dt);
-  layout.update(dt, performance.now() / 1000);
-  sky.update(dt);
-  updateVisualEffects(dt);
+  chaseCamera.update(plane, state, cameraMode, vdt);
+  layout.update(vdt, shotFrozen ? (runner ? runner.elapsed : 0) : performance.now() / 1000);
+  sky.update(vdt);
+  updateVisualEffects(vdt);
   panel.update(state);
   hud.update(state, missionHudInfo());
   audio.update(state, dt);
@@ -687,6 +789,7 @@ function renderFrame(dt) {
 function frame(now) {
   const dt = Math.min((now - lastTime) / 1000, 0.25);
   lastTime = now;
+  updateAdaptiveQuality(dt * 1000, now);
   // Pause/mute must be consumable while paused: simulateStep never runs
   // then, so a P pressed while paused used to be buffered forever and
   // instantly re-pause the next mission.
@@ -771,14 +874,18 @@ function applyShotPreset() {
     sky.setWeatherMode('golden');
   } else if (SHOT === 'whiteout') {
     const e = layout.runway.elevation;
-    // Staged low on the approach slope, close: ring[1] ~120 m ahead and
-    // only ~20 m below, south beacon ~170 m, threshold ~215 m — all inside
+    // Staged low on the approach slope, close: ring[1] ~150 m ahead and
+    // ~25 m below, south beacon ~200 m, threshold ~240 m — all inside
     // the 30° half-FOV. (The old staging sat 78 m AGL over ground 150 m
     // above the ring, so ring + runway were ~60° below the camera axis.)
-    // Off-axis like the cover (~60 m lateral, heading ~10° off centre) so
-    // the ring sits ahead and to one side, not a halo around the fuselage.
-    state.pos.x = 60; state.pos.y = terrain.heightAt(60, 600) + 18; state.pos.z = 600;
-    state.heading = headingToTarget(state.pos, { x: 0, y: e + 40, z: 480 }) + 0.18;
+    // Off-axis like the cover (~95 m lateral, heading ~20° off centre)
+    // so the ring sits ahead and to one side, not a halo around the
+    // fuselage: at 0.18 rad the ring centre sat only ~21 m off the camera
+    // axis at 120 m — inside its own 26 m radius — so its lower-left arc
+    // crossed the right wingtip. At 0.34 rad + 8 m higher the ring clears
+    // the wing entirely.
+    state.pos.x = 95; state.pos.y = terrain.heightAt(95, 600) + 26; state.pos.z = 600;
+    state.heading = headingToTarget(state.pos, { x: 0, y: e + 40, z: 480 }) + 0.34;
     state.pitch = -0.03; state.roll = -0.06; state.throttle = 0.55;
     state.onGround = false;
     state.iceKg = 14; state.fuelKg = 16;
@@ -793,6 +900,27 @@ function applyShotPreset() {
   syncPlaneTransform();
   // Settle the sim briefly, then freeze the frame so the screenshot is stable.
   for (let i = 0; i < 45; i++) simulateStep(STEP);
+  // The settle steps run with a centred stick (assist off, no keys), so
+  // the staged pitch/roll decay to 0 and the plane sinks ~1.7 m/s — the
+  // cover/release frames read DESCEND while the aircraft looks level.
+  // Re-assert the staged attitude and a level flight path AFTER the
+  // settle: the frozen frame is a photograph, and attitude + V/S now
+  // agree (pitch +0.04 rad is the level-flight AoA at ~47 m/s; the cover
+  // keeps its 0.35 rad bank). Landing/whiteout keep their real descent.
+  if (SHOT === 'cover') {
+    state.pitch = 0.04; state.roll = 0.35;
+    state.vel.y = 0; state.verticalSpeed = 0;
+  } else if (SHOT === 'release') {
+    state.pitch = 0.03; state.roll = 0.12;
+    state.vel.y = 0; state.verticalSpeed = 0;
+  }
+  // Advance the visual effects by a fixed 2.0 s (120 fixed steps) so the
+  // release charge is mid-flight and the avalanche burst is mid-burst at
+  // the freeze — the same evolution the old wall-clock frames produced,
+  // but deterministic. Without this the charge froze at its spawn point,
+  // 40 m ahead of the plane, and filled the release frame as a giant
+  // orange box. (renderFrame runs effects on dt = 0 once frozen.)
+  for (let i = 0; i < 120; i++) updateVisualEffects(1 / 60);
   shotFrozen = true;
   state.altitude = state.pos.y;
   state.rpm = Math.round(400 + state.throttle * 2200);
@@ -815,6 +943,8 @@ window.__serac = {
   get state() { return state; },
   get runner() { return runner; },
   get mission() { return missionDef; },
+  get rings() { return rings; }, // ring meshes (mesh.visible / scale / mat.opacity)
+  get quality() { return { tier: QUALITY_TIERS[qualityTier].name, frameMs: Math.round(qualityFrameMsEma * 10) / 10, shadow: sky.sun.shadow.mapSize.x, cloudsVisible: sky.clouds.filter((c) => c.visible).length, pines: pineMeshes.reduce((n, p) => n + p.mesh.count, 0) }; },
   startMission,
 };
 window.__seracShotReady = false;

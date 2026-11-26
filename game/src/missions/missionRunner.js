@@ -37,15 +37,30 @@ export function createMissionRunner(missionDef, worldRefs = {}, rng) {
   const def = missionDef;
   const refs = worldRefs || {};
   const rings = Array.isArray(refs.rings) ? refs.rings : [];
+  // Free Patrol only: rings appear one at a time as you fly (the brief:
+  // "survey rings appear as you fly"). The first ring is present at
+  // mission start; the next is activated only when the current one is
+  // passed (spawnNextRing, below). Every other mission has all of its
+  // rings active from the start, so its logic is unchanged.
+  const progressiveRings = def.id === 'free-patrol' && def.progressiveRings === true;
   // Fresh ring state per runner (do not mutate the caller's defs).
   // normal: the ring plane's normal — rings are vertical tori facing +/-Z
   // in the game, so the default normal is +Z; a pass must go through the
   // hole, not past the torus.
-  const ringState = rings.map((r) => ({
+  // active: only the active ring can be passed. In a progressive mission
+  // the inactive rings are not yet in the world: flying through where one
+  // will appear does not count, and the HUD target (first unpassed ring)
+  // is always the active one.
+  // spawnedAt: runner.elapsed (s) when the ring appeared; 0 for the ring
+  // present at mission start. The render side derives the spawn-in
+  // fade/scale from ringSpawnProgress() — no rng, fully deterministic.
+  const ringState = rings.map((r, i) => ({
     pos: { x: r.pos.x, y: r.pos.y, z: r.pos.z },
     radius: r.radius || 25,
     normal: r.normal || { x: 0, y: 0, z: 1 },
     passed: false,
+    active: !progressiveRings || i === 0,
+    spawnedAt: 0,
   }));
   return {
     missionId: def.id,
@@ -56,6 +71,13 @@ export function createMissionRunner(missionDef, worldRefs = {}, rng) {
     airtime: 0,
     ringsPassed: 0,
     rings: ringState,
+    progressiveRings,
+    // Spawn cue for the render side: { ringIndex, t } of the most recent
+    // ring appearance (null until the first spawn after mission start).
+    // The HUD/objective cue is the event logged with it (see
+    // spawnNextRing); the visible effect is ringSpawnProgress(), which the
+    // render side uses to fade/scale the new ring in.
+    lastRingSpawn: null,
     runway: refs.runway || null,
     glacierStrip: refs.glacierStrip || null,
     hutStrip: refs.hutStrip || null,
@@ -129,6 +151,38 @@ function checkRings(runner) {
   if (runner.missionId === 'whiteout-return' && runner.ringsPassed >= needed) {
     completeObjective(runner, 'beacons');
   }
+}
+
+// Free Patrol only: activate the next ring after the current one is
+// passed. Cheap and deterministic — fixed index order, no rng (so the
+// incident stream is untouched), timestamped on runner.elapsed. The
+// event log entry is the HUD/objective cue ("New survey ring ahead");
+// the visible cue is ringSpawnProgress(), which the render side uses to
+// fade/scale the new ring in over RING_SPAWN_IN_S.
+function spawnNextRing(runner) {
+  if (!runner.progressiveRings) return;
+  const next = runner.rings.find((r) => !r.passed && r.active === false);
+  if (!next) return;
+  next.active = true;
+  next.spawnedAt = runner.elapsed;
+  const index = runner.rings.indexOf(next);
+  runner.lastRingSpawn = { ringIndex: index, t: runner.elapsed };
+  logEvent(runner, `New survey ring ahead (ring ${index + 1}).`);
+}
+
+// How far a ring is through its spawn-in: 0 the moment it appears, 1
+// after RING_SPAWN_IN_S seconds (ease-out). The render side scales the
+// ring mesh from ~0.6 to 1 and/or fades its opacity 0 to 1 with this
+// value; the simulation never reads it. Rings present at mission start
+// (spawnedAt 0) fade in over the first 0.8 s the same way.
+export const RING_SPAWN_IN_S = 0.8;
+export function ringSpawnProgress(runner, ring) {
+  if (!ring || typeof ring.spawnedAt !== 'number') return 1;
+  const age = (runner.elapsed || 0) - ring.spawnedAt;
+  if (age <= 0) return 0;
+  if (age >= RING_SPAWN_IN_S) return 1;
+  const t = age / RING_SPAWN_IN_S;
+  return 1 - (1 - t) * (1 - t);
 }
 
 // ---- Strip geometry -------------------------------------------------------
@@ -327,8 +381,10 @@ export function updateMission(runner, state, dt) {
   // The ring is a vertical torus; the aircraft must cross its plane within
   // the inner radius. Flying past at the same 3-D distance but outside the
   // hole (e.g. 25 m to the side of a 26 m ring) does not count.
+  // In a progressive mission an inactive ring is not in the world yet, so
+  // it cannot be passed (and the HUD target stays on the active ring).
   for (const ring of runner.rings) {
-    if (ring.passed) continue;
+    if (ring.passed || ring.active === false) continue;
     const n = ring.normal || { x: 0, y: 0, z: 1 };
     const dx = (state.pos.x || 0) - ring.pos.x;
     const dy = (state.pos.y || 0) - ring.pos.y;
@@ -341,6 +397,7 @@ export function updateMission(runner, state, dt) {
       runner.ringsPassed += 1;
       logEvent(runner, `Ring passed (${runner.ringsPassed}).`);
       checkRings(runner);
+      spawnNextRing(runner);
     }
   }
 
@@ -496,6 +553,18 @@ export function missionStatus(runner) {
     airtime: runner.airtime,
     ringsPassed: runner.ringsPassed,
     ringsTotal: runner.rings.length,
+    progressiveRings: !!runner.progressiveRings,
+    activeRingIndex: runner.rings.findIndex((r) => r.active && !r.passed),
+    lastRingSpawn: runner.lastRingSpawn ? { ...runner.lastRingSpawn } : null,
+    // Per-ring state for the render side: only the active ring is in the
+    // world (progressive missions); inactive rings are not shown yet.
+    rings: runner.rings.map((r) => ({
+      pos: { ...r.pos },
+      radius: r.radius,
+      passed: r.passed,
+      active: r.active !== false,
+      spawnedAt: r.spawnedAt,
+    })),
     chargesLeft: runner.chargesLeft,
     objectives: runner.objectives.map((o) => ({ id: o.id, text: o.text, done: o.done })),
     incidents: runner.incidents.map((i) => ({ ...i })),

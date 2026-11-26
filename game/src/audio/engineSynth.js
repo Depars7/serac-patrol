@@ -166,15 +166,39 @@ export function createAudioEngine() {
 
   function playStallHorn() {
     if (!ctx || !sfxBus) return;
+    // Duck the music under the warning (audio-design: ducking must act on
+    // a bus, never overwrite a slider — the music bus dips to 0.05 and
+    // returns to its 0.16 level, so the horn cuts through).
+    if (musicBus) {
+      const t = ctx.currentTime;
+      musicBus.gain.setTargetAtTime(0.05, t, 0.05);
+      musicBus.gain.setTargetAtTime(0.16, t + 0.6, 0.25);
+    }
     // Two-tone warning: 620 Hz then 470 Hz, alternating while called.
     blip(620, 0.22, 'square', 0.12);
     blip(470, 0.22, 'square', 0.12, ctx.currentTime + 0.24);
   }
 
-  function playTouchdown(hard) {
+  // De-ice (G): a short high hiss of the boots shedding ice, plus a soft
+  // confirmation chime when the cycle starts. Called once per G press
+  // (main.js keydown edge), never per frame, so holding G does not stack
+  // a hiss every frame.
+  function playDeice() {
+    if (!ctx || !sfxBus) return;
+    noiseBurst(0.7, 0.3, 2800, 'bandpass');
+    blip(880, 0.15, 'sine', 0.15, ctx.currentTime + 0.7);
+  }
+
+  function playTouchdown(sinkRate) {
+    // Called with the touchdown sink rate in m/s (main.js passes
+    // state.touchdownSinkRate). The old `hard ? ...` test treated ANY
+    // non-zero sink as hard, so the soft branch was dead: every landing,
+    // however gentle, played the hard thud. Threshold 4 m/s matches the
+    // landing judge (judgeLanding: sink > 4 is firm/hard, <= 2.5 soft).
+    const isHard = typeof sinkRate === 'number' ? sinkRate > 4 : !!sinkRate;
     if (!ctx) return;
-    noiseBurst(hard ? 0.35 : 0.18, hard ? 0.5 : 0.28, hard ? 500 : 900);
-    blip(hard ? 70 : 90, hard ? 0.3 : 0.18, 'sine', hard ? 0.5 : 0.3);
+    noiseBurst(isHard ? 0.35 : 0.18, isHard ? 0.5 : 0.28, isHard ? 500 : 900);
+    blip(isHard ? 70 : 90, isHard ? 0.3 : 0.18, 'sine', isHard ? 0.5 : 0.3);
   }
 
   function playCrash() {
@@ -209,8 +233,8 @@ export function createAudioEngine() {
 
   // Music: one soft pad note per beat, cycling the four chords; a new chord
   // each bar. Scheduled on a lookahead timer so timing does not depend on
-  // frame rate. Ducking: music bus dips while the stall horn plays (handled
-  // by playStallHorn lowering the bus briefly).
+  // frame rate. Ducking: playStallHorn() dips the music bus while the horn
+  // sounds (see above).
   function scheduleMusicStep() {
     if (!ctx || !musicOn) return;
     const bar = Math.floor(musicStep / 4) % CHORDS.length;
@@ -269,6 +293,7 @@ export function createAudioEngine() {
     get muted() { return muted; },
     update,
     playStallHorn,
+    playDeice,
     playTouchdown,
     playCrash,
     playRadioBlip,

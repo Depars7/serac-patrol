@@ -108,6 +108,12 @@ export const MISSIONS = [
       { id: 'rings', text: 'Fly through at least 4 rings', kind: 'rings' },
       { id: 'land', text: 'Land safely to finish the patrol', kind: 'land' },
     ],
+    // Progressive rings (Free Patrol only): the runner activates one ring
+    // at a time — the first ring is present at mission start and the next
+    // appears only after the current one is passed. See missionRunner.js
+    // (spawnNextRing / ringSpawnProgress). Every other mission shows all
+    // of its rings from the start.
+    progressiveRings: true,
     setup: {
       weather: 'cloud',
       fuelKg: 150,
